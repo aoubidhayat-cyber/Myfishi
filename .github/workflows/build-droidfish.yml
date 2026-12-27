@@ -1,0 +1,41 @@
+name: Build DroidFish (Lichess + Chess.com Indicators, Android 6)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - uses: android-actions/setup-android@v3
+      - name: Clone & patch DroidFish
+        run: |
+          git clone --depth 1 https://github.com/peterosterlund2/droidfish.git build_src
+          python3 build_all.py build_src
+      - name: Install SDK & NDK
+        run: |
+          COMPILE_SDK=$(grep -oE 'compileSdk(Version)?[[:space:]=]+[0-9]+' build_src/DroidFishApp/build.gradle | grep -oE '[0-9]+' | head -n1 || echo "31")
+          BUILD_TOOLS=$(grep -oE 'buildToolsVersion[[:space:]]+["'\''][0-9.]+["'\'']' build_src/DroidFishApp/build.gradle | grep -oE '[0-9.]+' | head -n1 || echo "30.0.3")
+          NDK_VER=$(grep -oE 'ndkVersion[[:space:]]+["'\''][0-9.]+["'\'']' build_src/DroidFishApp/build.gradle | grep -oE '[0-9.]+' | head -n1 || echo "21.4.7075529")
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${BUILD_TOOLS}" "build-tools;30.0.3" || sdkmanager "platform-tools" "platforms;android-31" "build-tools;33.0.2"
+          sdkmanager "ndk;${NDK_VER}" "cmake;3.18.1" || true
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > build_src/local.properties
+          [ -d "$ANDROID_SDK_ROOT/ndk/${NDK_VER}" ] && echo "ndk.dir=$ANDROID_SDK_ROOT/ndk/${NDK_VER}" >> build_src/local.properties || true
+      - name: Build Debug APK
+        working-directory: build_src
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :DroidFishApp:assembleDebug --no-daemon --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidFish-Lichess-ChessCom-Android6
+          path: build_src/DroidFishApp/build/outputs/apk/**/*.apk
